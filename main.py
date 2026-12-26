@@ -1,8 +1,10 @@
 from typing import Literal
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from auth import check_password, create_token, current_user, hash_password
+import services
 from db import connect
 
 app = FastAPI(title="Twiggy Genie")
@@ -46,14 +48,13 @@ class Profile(BaseModel):
         for value in values:
             name = value.strip().lower()
             for allergen in ALIASES.get(name, [name]):
-                # Reject unknown words: silently ignoring an allergy is dangerous
+                # silently ignoring an allergy is dangerous
                 if allergen not in ALLERGENS:
                     raise ValueError(f"unknown allergen '{value}', use {sorted(ALLERGENS)}")
                 result.add(allergen)
         return sorted(result)
 
     def columns(self):
-        """Values in the same order as the profile columns in our SQL."""
         lat, lng = self.lat, self.lng
         if lat is None or lng is None:
             lat, lng = CITY_CENTRES[self.city]
@@ -111,6 +112,55 @@ def update_profile(profile: Profile, user=Depends(current_user)):
 
 @app.post("/api/eval/token")
 def eval_token(profile: Profile):
+    """Used by the hackathon's automated tests: creates a fresh user."""
     with connect() as conn:
         user_id = insert_user(conn, profile)
         return {"token": create_token(conn, user_id)}
+
+@app.exception_handler(services.CommerceError)
+def commerce_error(request, error):
+    return JSONResponse({"detail": str(error)}, status_code=400)
+
+class CartItem(BaseModel):
+    dish_id: str
+    quantity: int = 1
+
+class PlaceOrder(BaseModel):
+    confirmation_id: str
+    confirm_large_order: bool = False
+
+@app.get("/api/restaurants")
+def search(query: str | None = None, cuisine: str | None = None, veg_only: bool = False,
+           max_price: int | None = None, min_rating: float | None = None,
+           max_eta: int | None = None, min_spice: int | None = None,
+           max_spice: int | None = None, user=Depends(current_user)):
+    return services.search_restaurants(user, query, cuisine, veg_only, max_price,
+                                       min_rating, max_eta, min_spice, max_spice)
+
+@app.get("/api/restaurants/{restaurant_id}/menu")
+def menu(restaurant_id: str, user=Depends(current_user)):
+    return services.get_menu(user, restaurant_id)
+
+@app.get("/api/cart")
+def cart(user=Depends(current_user)):
+    return services.view_cart(user)
+
+@app.post("/api/cart/items")
+def add_item(item: CartItem, user=Depends(current_user)):
+    return services.add_to_cart(user, item.dish_id, item.quantity)
+
+@app.post("/api/orders/preview")
+def preview(user=Depends(current_user)):
+    return services.preview_order(user)
+
+@app.post("/api/orders")
+def place(order: PlaceOrder, user=Depends(current_user)):
+    return services.place_order(user, order.confirmation_id, order.confirm_large_order)
+
+@app.get("/api/orders/{order_id}")
+def track(order_id: int, user=Depends(current_user)):
+    return services.track_order(user, order_id)
+
+@app.post("/api/orders/{order_id}/cancel")
+def cancel(order_id: int, user=Depends(current_user)):
+    return services.cancel_order(user, order_id)

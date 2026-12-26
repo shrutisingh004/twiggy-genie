@@ -21,3 +21,12 @@ API docs: http://127.0.0.1:8000/docs
 ## Get a test token
 
     Invoke-RestMethod -Method Post http://127.0.0.1:8000/api/eval/token -ContentType "application/json" -Body '{"diet":"veg","allergens":["peanut"],"city":"Hyderabad","budget":500}'
+
+## Tests
+
+    pytest
+
+## Assumptions
+
+- Delivery speed is 20 km/h over straight-line distance.
+- A restaurant is closed when `is_open` is false (`open_hours` is not enforced).

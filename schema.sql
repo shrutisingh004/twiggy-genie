@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS dishes (
     jain_friendly BOOLEAN NOT NULL,
     spice_level   INTEGER NOT NULL,
     allergens     TEXT[] NOT NULL,
-    price         INTEGER NOT NULL,   -- in rupees
+    price         INTEGER NOT NULL,   -- rupees
     prep_minutes  INTEGER NOT NULL,
     rating        REAL NOT NULL
 );
@@ -42,7 +42,31 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 CREATE TABLE IF NOT EXISTS tokens (
-    token_hash TEXT PRIMARY KEY,
+    token_hash TEXT PRIMARY KEY,        -- we never store the real token
     user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cart_items (
+    user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    dish_id  TEXT NOT NULL REFERENCES dishes(id),
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    PRIMARY KEY (user_id, dish_id)
+);
+
+CREATE TABLE IF NOT EXISTS previews (
+    id         TEXT PRIMARY KEY,        -- the confirmation id
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    items      JSONB NOT NULL,          -- what the user was shown
+    expires_at TIMESTAMPTZ NOT NULL,
+    used       BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+    id        SERIAL PRIMARY KEY,
+    user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    items     JSONB NOT NULL,
+    total     INTEGER NOT NULL,
+    placed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    cancelled BOOLEAN NOT NULL DEFAULT FALSE
 );
