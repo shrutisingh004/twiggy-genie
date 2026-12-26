@@ -30,3 +30,12 @@ API docs: http://127.0.0.1:8000/docs
 
 - Delivery speed is 20 km/h over straight-line distance.
 - A restaurant is closed when `is_open` is false (`open_hours` is not enforced).
+
+## MCP server
+
+URL: `http://127.0.0.1:8000/mcp` (Streamable HTTP). Send `Authorization: Bearer <token>`.
+Get a token from `POST /api/eval/token` (see above) or by logging in.
+
+Test with MCP Inspector: `npx @modelcontextprotocol/inspector`
+
+Tools: search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order, cancel_order.

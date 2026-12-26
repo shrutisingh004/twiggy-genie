@@ -1,13 +1,22 @@
+from contextlib import asynccontextmanager
 from typing import Literal
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
+from starlette.routing import Route
 from auth import check_password, create_token, current_user, hash_password
 import services
 from db import connect
+from mcp_server import mcp, mcp_endpoint
 
-app = FastAPI(title="Twiggy Genie")
+@asynccontextmanager
+async def lifespan(app):
+    async with mcp.session_manager.run():  # the MCP server starts and stops with the web server
+        yield
+
+app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
+app.router.routes.append(Route("/mcp", endpoint=mcp_endpoint))
 
 CITY_CENTRES = {
     "Bengaluru": (12.9680, 77.5871),
@@ -48,7 +57,7 @@ class Profile(BaseModel):
         for value in values:
             name = value.strip().lower()
             for allergen in ALIASES.get(name, [name]):
-                # silently ignoring an allergy is dangerous
+                # Silently ignoring an allergy is dangerous
                 if allergen not in ALLERGENS:
                     raise ValueError(f"unknown allergen '{value}', use {sorted(ALLERGENS)}")
                 result.add(allergen)
@@ -112,11 +121,11 @@ def update_profile(profile: Profile, user=Depends(current_user)):
 
 @app.post("/api/eval/token")
 def eval_token(profile: Profile):
-    """Used by the hackathon's automated tests: creates a fresh user."""
     with connect() as conn:
         user_id = insert_user(conn, profile)
         return {"token": create_token(conn, user_id)}
 
+# COMMERCE API
 @app.exception_handler(services.CommerceError)
 def commerce_error(request, error):
     return JSONResponse({"detail": str(error)}, status_code=400)
@@ -134,8 +143,7 @@ def search(query: str | None = None, cuisine: str | None = None, veg_only: bool 
            max_price: int | None = None, min_rating: float | None = None,
            max_eta: int | None = None, min_spice: int | None = None,
            max_spice: int | None = None, user=Depends(current_user)):
-    return services.search_restaurants(user, query, cuisine, veg_only, max_price,
-                                       min_rating, max_eta, min_spice, max_spice)
+    return services.search_restaurants(user, query, cuisine, veg_only, max_price, min_rating, max_eta, min_spice, max_spice)
 
 @app.get("/api/restaurants/{restaurant_id}/menu")
 def menu(restaurant_id: str, user=Depends(current_user)):
