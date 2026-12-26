@@ -4,8 +4,6 @@ Order food from any AI assistant over MCP.
 
 **Stack:** Python, PostgreSQL (Neon). FastAPI and the MCP Python SDK are added in later steps.
 
-**Live:** https://twiggy-genie-o8aq.onrender.com (MCP endpoint: /mcp)
-
 ## Setup (Windows PowerShell)
 
     python -m venv .venv
@@ -40,4 +38,10 @@ Get a token from `POST /api/eval/token` (see above) or by logging in.
 
 Test with MCP Inspector: `npx @modelcontextprotocol/inspector`
 
-Tools: search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order, cancel_order.
+Tools: search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order,
+track_order, cancel_order.
+
+## Genie web app
+
+Set `LLM_API_KEY` in `.env`, run the server and open http://127.0.0.1:8000
+Orders are placed by code only after the user replies "yes".

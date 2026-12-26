@@ -1,11 +1,15 @@
 from contextlib import asynccontextmanager
+import json
+import logging
 from typing import Literal
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, field_validator
 from starlette.routing import Route
-from auth import check_password, create_token, current_user, hash_password
+from auth import bearer, check_password, create_token, current_user, hash_password
+import agent
 import services
 from db import connect
 from mcp_server import mcp, mcp_endpoint
@@ -64,6 +68,7 @@ class Profile(BaseModel):
         return sorted(result)
 
     def columns(self):
+        """Values in the same order as the profile columns in our SQL."""
         lat, lng = self.lat, self.lng
         if lat is None or lng is None:
             lat, lng = CITY_CENTRES[self.city]
@@ -121,6 +126,7 @@ def update_profile(profile: Profile, user=Depends(current_user)):
 
 @app.post("/api/eval/token")
 def eval_token(profile: Profile):
+    """Used by the hackathon's automated tests: creates a fresh user."""
     with connect() as conn:
         user_id = insert_user(conn, profile)
         return {"token": create_token(conn, user_id)}
@@ -172,3 +178,25 @@ def track(order_id: int, user=Depends(current_user)):
 @app.post("/api/orders/{order_id}/cancel")
 def cancel(order_id: int, user=Depends(current_user)):
     return services.cancel_order(user, order_id)
+
+# GENIE WEB APP
+class Message(BaseModel):
+    message: str = Field(min_length=1, max_length=500)
+
+@app.get("/")
+def home():
+    return FileResponse("static/index.html")
+
+@app.post("/api/chat")
+def chat(body: Message, user=Depends(current_user),
+         credentials: HTTPAuthorizationCredentials = Depends(bearer)):
+    async def events():
+        try:
+            async for event in agent.chat(credentials.credentials, user, body.message):
+                yield json.dumps(event) + "\n"
+        except Exception:
+            logging.exception("chat failed")  # full error appears in the server log
+            text = "Genie hit a problem (possibly the AI rate limit). Please try again shortly."
+            yield json.dumps({"type": "text", "text": text}) + "\n"
+
+    return StreamingResponse(events(), media_type="application/x-ndjson")

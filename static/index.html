@@ -1,0 +1,75 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Twiggy Genie</title>
+<style>
+ body{font-family:system-ui,sans-serif;max-width:900px;margin:auto;padding:16px}
+ input,select,button{padding:8px;margin:3px;font:inherit}
+ #app{display:flex;gap:16px;flex-wrap:wrap} #left{flex:2;min-width:280px} #side{flex:1;min-width:220px}
+ #log div{padding:8px;margin:6px 0;border-radius:8px;background:#f2f2f2;color:#111;white-space:pre-wrap}
+ #log .me{background:#ffe3cc} details{font-size:13px;margin:4px 0} pre{white-space:pre-wrap}
+</style>
+<h2>Twiggy Genie</h2>
+<div id="auth">
+ <input id="email" type="email" placeholder="Email"><input id="password" type="password" placeholder="Password (8+)">
+ <button onclick="auth('login')">Log in</button>
+ <p>New here? Fill these too:</p>
+ <input id="address" placeholder="Address">
+ <select id="city"><option>Bengaluru<option>Mumbai<option>Delhi<option>Hyderabad<option>Pune<option>Chennai</select>
+ <select id="diet"><option>veg<option>jain<option>eggetarian<option>nonveg</select>
+ <input id="allergens" placeholder="Allergens, e.g. peanut, dairy">
+ <input id="budget" type="number" value="500" aria-label="Budget">
+ <button onclick="auth('signup')">Sign up</button>
+</div>
+<div id="app" hidden>
+ <div id="left"><div id="log"></div>
+  <input id="msg" placeholder="Something spicy under ₹300" style="width:70%"><button id="send" onclick="send()">Send</button></div>
+ <div id="side"><h3>Cart</h3><pre id="cart"></pre><button onclick="sessionStorage.clear();location.reload()">Log out</button></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let token = sessionStorage.getItem("token");
+const headers = () => ({"Content-Type": "application/json", Authorization: "Bearer " + token});
+function add(text, cls) { const d = document.createElement("div"); d.textContent = text; d.className = cls || ""; $("log").append(d); d.scrollIntoView(); }
+function open_() { $("auth").hidden = true; $("app").hidden = false; cart(); }
+async function auth(kind) {
+  const body = {email: $("email").value, password: $("password").value};
+  if (kind === "signup") Object.assign(body, {address: $("address").value, city: $("city").value, diet: $("diet").value,
+    allergens: $("allergens").value.split(",").map(s => s.trim()).filter(Boolean), budget: Number($("budget").value)});
+  const r = await fetch("/api/auth/" + kind, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const data = await r.json();
+  if (!r.ok) return alert(JSON.stringify(data.detail));
+  token = data.token; sessionStorage.setItem("token", token); open_();
+}
+async function cart() {
+  const r = await fetch("/api/cart", {headers: headers()});
+  if (!r.ok) { sessionStorage.clear(); return location.reload(); }
+  const c = await r.json();
+  $("cart").textContent = c.items.length ? c.restaurant + "\n" + c.items.map(i => `${i.quantity} × ${i.name}  ₹${i.price * i.quantity}`).join("\n") + `\nTotal ₹${c.total}, about ${c.eta_minutes} min` : "Empty";
+}
+function show(e) {
+  if (e.type === "text") add(e.text);
+  if (e.type === "preview") add("Order preview\n" + e.items.map(i => `${i.quantity} × ${i.name}`).join("\n") + `\nTotal ₹${e.total}` + (e.over_budget ? " (over your budget)" : "") + `\nDelivery about ${e.eta_minutes} min\nReply "yes" to order.`);
+  if (e.type === "tool") {
+    const d = document.createElement("details"), s = document.createElement("summary"), p = document.createElement("pre");
+    s.textContent = "🔧 " + e.name + " " + JSON.stringify(e.args); p.textContent = JSON.stringify(e.result, null, 1);
+    d.append(s, p); $("log").append(d); cart();
+  }
+}
+async function send() {
+  const message = $("msg").value.trim(); if (!message || $("send").disabled) return;
+  add(message, "me"); $("msg").value = ""; $("send").disabled = true;
+  try {
+    const r = await fetch("/api/chat", {method: "POST", headers: headers(), body: JSON.stringify({message})});
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    while (true) {                  
+      const {value, done} = await reader.read(); if (done) break;
+      const lines = (buffer + value).split("\n"); buffer = lines.pop();
+      lines.filter(Boolean).forEach(l => show(JSON.parse(l)));
+    }
+  } catch (err) { add("Something went wrong. Try again."); }
+  $("send").disabled = false; cart();
+}
+$("msg").addEventListener("keydown", e => e.key === "Enter" && send());
+if (token) open_();
+</script>
