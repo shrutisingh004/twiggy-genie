@@ -4,6 +4,8 @@ Order food from any AI assistant over MCP.
 
 **Stack:** Python, PostgreSQL (Neon). FastAPI and the MCP Python SDK are added in later steps.
 
+**Live:** https://twiggy-genie-o8aq.onrender.com (MCP endpoint: /mcp)
+
 ## Setup (Windows PowerShell)
 
     python -m venv .venv
