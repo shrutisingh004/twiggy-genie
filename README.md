@@ -11,3 +11,13 @@ Order food from any AI assistant over MCP.
     pip install -r requirements.txt
     copy .env.example .env      # then put your database URL in .env
     python seed.py
+
+## Run the server
+
+    uvicorn main:app --reload
+
+API docs: http://127.0.0.1:8000/docs
+
+## Get a test token
+
+    Invoke-RestMethod -Method Post http://127.0.0.1:8000/api/eval/token -ContentType "application/json" -Body '{"diet":"veg","allergens":["peanut"],"city":"Hyderabad","budget":500}'

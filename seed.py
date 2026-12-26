@@ -1,14 +1,11 @@
 import json
 from pathlib import Path
-
 from db import connect
 
 ROOT = Path(__file__).parent
 
-
 def load(filename):
     return json.loads((ROOT / "data" / filename).read_text(encoding="utf-8"))
-
 
 def main():
     restaurants = load("restaurants.json")
@@ -18,7 +15,6 @@ def main():
         conn.execute((ROOT / "schema.sql").read_text(encoding="utf-8"))
         cur = conn.cursor()
 
-        # %(name)s is filled from the dictionary key "name"
         cur.executemany(
             """INSERT INTO restaurants VALUES (
                  %(id)s, %(name)s, %(city)s, %(cuisine)s, %(description)s,
@@ -39,7 +35,6 @@ def main():
         for table in ("restaurants", "dishes"):
             count = conn.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()["n"]
             print(f"{table}: {count} rows")
-
 
 if __name__ == "__main__":
     main()

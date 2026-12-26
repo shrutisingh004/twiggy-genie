@@ -20,10 +20,29 @@ CREATE TABLE IF NOT EXISTS dishes (
     jain_friendly BOOLEAN NOT NULL,
     spice_level   INTEGER NOT NULL,
     allergens     TEXT[] NOT NULL,
-    price         INTEGER NOT NULL,   -- rupees
+    price         INTEGER NOT NULL,   -- in rupees
     prep_minutes  INTEGER NOT NULL,
     rating        REAL NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_restaurants_city ON restaurants(city);
 CREATE INDEX IF NOT EXISTS idx_dishes_restaurant ON dishes(restaurant_id);
+
+CREATE TABLE IF NOT EXISTS users (
+    id            SERIAL PRIMARY KEY,
+    email         TEXT UNIQUE,          -- empty for eval (test) users
+    password_hash TEXT,
+    address       TEXT NOT NULL,
+    city          TEXT NOT NULL,
+    lat           DOUBLE PRECISION NOT NULL,
+    lng           DOUBLE PRECISION NOT NULL,
+    diet          TEXT NOT NULL CHECK (diet IN ('veg', 'jain', 'eggetarian', 'nonveg')),
+    allergens     TEXT[] NOT NULL,
+    budget        INTEGER NOT NULL CHECK (budget > 0)
+);
+
+CREATE TABLE IF NOT EXISTS tokens (
+    token_hash TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL
+);
