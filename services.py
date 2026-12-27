@@ -4,15 +4,11 @@ from psycopg.types.json import Jsonb
 from db import connect
 
 SPEED_KMPH = 20          # assumed delivery speed in city traffic
-CONFIRM_ABOVE = 2000  
+CONFIRM_ABOVE = 2000     # rupees: needs an extra confirmation
 PREVIEW_MINUTES = 5      # how long a confirmation id stays valid
-# (status, seconds after placing when it starts). Short, so it is easy to demo.
-STAGES = [("PLACED", 0), ("ACCEPTED", 30), ("PREPARING", 60),
-          ("OUT_FOR_DELIVERY", 180), ("DELIVERED", 300)]
+STAGES = [("PLACED", 0), ("ACCEPTED", 30), ("PREPARING", 60), ("OUT_FOR_DELIVERY", 180), ("DELIVERED", 300)]
 
-# Joins each dish with its restaurant. Descriptions are deliberately NOT selected: they are untrusted text and must never reach the AI model.
-DISH_SQL = """SELECT d.*, r.name AS restaurant_name, r.city, r.cuisine, r.lat, r.lng,
-                     r.is_open, r.rating AS restaurant_rating
+DISH_SQL = """SELECT d.*, r.name AS restaurant_name, r.city, r.cuisine, r.lat, r.lng, r.is_open, r.rating AS restaurant_rating
               FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id"""
 
 class CommerceError(Exception):
@@ -22,8 +18,7 @@ class CommerceError(Exception):
 def travel_minutes(lat1, lng1, lat2, lng2):
     """Straight-line (haversine) distance turned into minutes."""
     lat1, lng1, lat2, lng2 = map(math.radians, (lat1, lng1, lat2, lng2))
-    a = (math.sin((lat2 - lat1) / 2) ** 2
-         + math.cos(lat1) * math.cos(lat2) * math.sin((lng2 - lng1) / 2) ** 2)
+    a = (math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lng2 - lng1) / 2) ** 2)
     km = 2 * 6371 * math.asin(math.sqrt(a))
     return math.ceil(km / SPEED_KMPH * 60)
 
@@ -57,14 +52,15 @@ def public_dish(user, dish):
     keys = ("id", "name", "veg_type", "jain_friendly", "spice_level", "allergens", "price", "rating")
     return {**{k: dish[k] for k in keys}, "eta_minutes": eta_minutes(user, dish)}
 
-
 # SEARCH AND MENU
 def search_restaurants(user, query=None, cuisine=None, veg_only=False, max_price=None,
                        min_rating=None, max_eta=None, min_spice=None, max_spice=None):
     sql = DISH_SQL + " WHERE r.city = %s AND r.is_open"
     values = [user["city"]]
-    filters = [("d.name ILIKE %s", f"%{query}%" if query else None),
-               ("r.cuisine ILIKE %s", cuisine),
+    if query:  # matches a dish name or a restaurant name
+        sql += " AND (d.name ILIKE %s OR r.name ILIKE %s)"
+        values += [f"%{query}%"] * 2
+    filters = [("r.cuisine ILIKE %s", cuisine),
                ("d.price <= %s", max_price),
                ("r.rating >= %s::real", min_rating),
                ("d.spice_level >= %s", min_spice),
@@ -107,8 +103,7 @@ def cart_rows(conn, user_id):
         (user_id,)).fetchall()
 
 def summarise(user, rows):
-    items = [{"dish_id": d["id"], "name": d["name"], "price": d["price"],
-              "quantity": d["quantity"]} for d in rows]
+    items = [{"dish_id": d["id"], "name": d["name"], "price": d["price"], "quantity": d["quantity"]} for d in rows]
     total = sum(i["price"] * i["quantity"] for i in items)
     return {"restaurant": rows[0]["restaurant_name"] if rows else None, "items": items,
             "total": total, "over_budget": total > user["budget"],
@@ -119,6 +114,7 @@ def view_cart(user):
         return summarise(user, cart_rows(conn, user["id"]))
 
 def add_to_cart(user, dish_id, quantity=1):
+    """A negative quantity reduces or removes a dish."""
     if quantity == 0 or abs(quantity) > 50:
         raise CommerceError("Quantity must be between -50 and 50, and not 0")
     with connect() as conn:
@@ -129,8 +125,7 @@ def add_to_cart(user, dish_id, quantity=1):
         current = next((r["quantity"] for r in rows if r["id"] == dish_id), 0)
         new = current + quantity
         if new <= 0:
-            conn.execute("DELETE FROM cart_items WHERE user_id=%s AND dish_id=%s",
-                         (user["id"], dish_id))
+            conn.execute("DELETE FROM cart_items WHERE user_id=%s AND dish_id=%s", (user["id"], dish_id))
         else:
             if quantity > 0:
                 check_orderable(user, dish)
@@ -187,14 +182,13 @@ def place_order(user, confirmation_id, confirm_large_order=False):
     return track_order(user, order_id)
 
 def status_after(seconds):
-    """Status depends only on how much time has passed."""
+    """The order-status simulator: status depends only on how much time has passed."""
     return [name for name, start in STAGES if seconds >= start][-1]
 
 def track_order(user, order_id):
     with connect() as conn:
         order = conn.execute(
-            """SELECT id, items, total, cancelled,
-                      EXTRACT(EPOCH FROM now() - placed_at) AS age
+            """SELECT id, items, total, cancelled, EXTRACT(EPOCH FROM now() - placed_at) AS age
                FROM orders WHERE id = %s AND user_id = %s""",
             (order_id, user["id"])).fetchone()
     if not order:

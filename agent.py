@@ -5,6 +5,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 from openai import AsyncOpenAI
 
+# Chat memory per login token. Kept in memory, so it resets when the server restarts.
 SESSIONS = {}
 YES = {"yes", "y", "yeah", "yep", "ok", "okay", "confirm", "yes please", "place it", "place the order", "haan"}
 
@@ -81,10 +82,15 @@ async def think(mcp, session, user, message):
     history = [m for old in session["turns"][-6:] for m in old]  # last 6 exchanges
     system = {"role": "system", "content": PROMPT.format(**user)}
     preview, cart_changed = None, False
+    usage = {"type": "usage", "calls": 0, "input": 0, "output": 0}
 
     for _ in range(8):  # safety limit on tool rounds
         response = await llm.chat.completions.create(
             model=model, messages=[system, *history, *turn], tools=tools)
+        usage["calls"] += 1
+        if response.usage:
+            usage["input"] += response.usage.prompt_tokens
+            usage["output"] += response.usage.completion_tokens
         reply = response.choices[0].message
         turn.append(reply.model_dump(exclude_none=True))
         if not reply.tool_calls:
@@ -109,6 +115,7 @@ async def think(mcp, session, user, message):
         if "error" not in result:
             preview = result
     session["turns"].append(turn)
+    yield usage
     yield {"type": "text", "text": turn[-1].get("content") or "Please check your cart."}
     if preview:
         session["pending"] = preview
