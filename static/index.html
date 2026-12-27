@@ -7,6 +7,7 @@
  #app{display:flex;gap:16px;flex-wrap:wrap} #left{flex:2;min-width:280px} #side{flex:1;min-width:220px}
  #log div{padding:8px;margin:6px 0;border-radius:8px;background:#f2f2f2;color:#111;white-space:pre-wrap}
  #log .me{background:#ffe3cc} details{font-size:13px;margin:4px 0} pre{white-space:pre-wrap}
+ [hidden]{display:none !important}
 </style>
 <h2>Twiggy Genie</h2>
 <div id="auth">
@@ -37,7 +38,7 @@ async function auth(kind) {
     allergens: $("allergens").value.split(",").map(s => s.trim()).filter(Boolean), budget: Number($("budget").value)});
   const r = await fetch("/api/auth/" + kind, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
   const data = await r.json();
-  if (!r.ok) return alert(JSON.stringify(data.detail));
+  if (!r.ok) return alert(Array.isArray(data.detail) ? data.detail.map(e => e.loc.at(-1) + ": " + e.msg).join("\n") : data.detail);
   token = data.token; sessionStorage.setItem("token", token); open_();
 }
 async function cart() {
